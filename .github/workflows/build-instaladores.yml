@@ -180,6 +180,7 @@ jobs:
           python-version: "3.12"
       - name: Dependências
         run: |
+          brew install unixodbc
           python -m pip install --upgrade pip
           pip install pyinstaller fdb psycopg2-binary pymysql pyodbc tkinterdnd2
       - name: Compilar (PyInstaller)
