@@ -309,5 +309,12 @@ sem credenciais em qualquer computador).
 | Janela | menu Ajuda → Procurar atualizações…; verificação automática 3 s após abrir | ✅ (teste da janela) |
 | Consulta real à API do GitHub | `gh api repos/WolfMan9601/DBMover/releases/latest` devolve a Release v1.4.0 | ✅ |
 | Instalação silenciosa (`/S`) num Windows real | não executada neste ambiente | ⚠️ declarado |
+| Descarregar o instalador real da Release | 28 503 977 bytes, sha256 igual ao publicado | ✅ |
+| Ação `Instaladores` (execução 46980343240) | `versao`, `windows`, `windows-offline`, `linux` e `macos` com sucesso | ✅ |
 
 `tests/test_updater.py`: 16 verificações OK.
+
+Notas: a primeira execução da Ação falhou só no macOS porque o `pyodbc` precisa do
+`unixodbc`; o workflow passou a fazer `brew install unixodbc` antes do `pip install`.
+O job `release` só corre quando é enviada uma etiqueta `v*` (numa execução manual é
+saltado de propósito), por isso os ficheiros da Release v1.4.0 não foram substituídos.
