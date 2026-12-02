@@ -1,0 +1,66 @@
+DBMover 1.2.0 — copiar dados entre bancos SQL, manter e limpar
+=============================================================
+WINDOWS (o mais simples)
+ 1. Instale o Python 3.10+ de https://www.python.org/downloads/windows/
+    (marque "Add python.exe to PATH").
+ 2. Duplo clique em:  scripts\instalar_windows.bat
+ 3. Abra "DBMover" no Menu Iniciar (ou scripts\executar.bat).
+ Para um .exe autónomo: duplo clique em scripts\criar_exe.bat (fica em dist\DBMover).
+LINUX / macOS
+ 1. bash scripts/instalar_linux.sh
+ 2. ./dbmover
+OUTROS COMPUTADORES (sem Python)
+ Windows : duplo clique em DBMover_Setup_1.4.0_offline.exe — instala TUDO
+           (Python 3.13, Tkinter, drivers, Firebird 3 e gbak 2.5), sem internet.
+           Alternativa: DBMover_Setup_x.y.z.exe da Release do GitHub, ou
+           powershell -ExecutionPolicy Bypass -File scripts\instalar_rapido.ps1
+ Linux   : REPO=utilizador/repo bash scripts/instalar_rapido.sh
+ Para gerar estes instaladores: Actions -> Instaladores -> Run workflow
+ (ou push de uma tag v1.4.0). Ver README secção 2.4.
+COMO USAR
+ 1 · Bancos de dados : ARRASTE o ficheiro .fdb/.db/.sqlite do Explorador para a caixa
+     "Arraste o ficheiro da base para aqui" (ou clique nela). Deixe o campo "Servidor"
+     VAZIO para ficheiros locais (não escreva "Teste"). Preencha utilizador e senha e
+     clique "Testar ligação".
+     - Se aparecer -902, o "Servidor" tem texto a mais: apague-o e teste de novo.
+     - Se a base for antiga (Firebird 2.5), o programa mostra a versão e pergunta se quer
+       converter. Aceite: cria uma base nova em Firebird 3 (ex.: DBCIECF_FB3.FDB), mantém
+       os dados e já testa a ligação. O ficheiro original não é tocado. Não é preciso
+       instalar o Firebird nem descarregar nada.
+ 2 · Tabelas         : "Carregar tabelas da origem" e marque as tabelas.
+ 3 · Opções          : escolha o tratamento de duplicados e clique "Transferir dados".
+     Use "Simular (sem gravar)" primeiro para ver o plano sem alterar nada.
+ 4 · Manutenção      : escolha o banco, "Carregar operações" e execute, por exemplo,
+     sweep, validar, estatísticas, backup (.fbk), restauro ou atualizar estrutura.
+     As recomendadas aparecem com ★.
+ 5 · Limpeza         : escolha o banco a limpar e "Carregar tabelas".
+     - Marque ☑ as tabelas a limpar; sem filtro, a tabela é apagada por inteiro.
+     - Para manter registos: selecione a tabela, escreva o filtro "Linhas a MANTER"
+       e clique "Aplicar". Exemplos: CLI_CODIGO IN (1,2) · DATA >= '2024-01-01'
+     - Indique "Cópia limpa em" e clique "Criar cópia limpa".
+     A base indicada NUNCA é alterada — só a cópia é limpa.
+ATUALIZAÇÕES (pelo próprio programa)
+ - Ao abrir, o DBMover consulta o GitHub; se houver versão nova, pergunta se quer
+   instalar. Também manualmente: menu Ajuda -> "Procurar atualizações...".
+ - O programa descarrega o instalador, fecha-se e instala em silêncio (/S).
+ - Linha de comandos: dbmover-cli --check-update  (só consulta)
+                     dbmover-cli --update        (descarrega e instala)
+ - Repositório das atualizações: github.com/WolfMan9601/DBMover
+   (pode trocar com a variável DBMOVER_REPO=utilizador/repo).
+PERFIS (repetir a mesma tarefa com 2 cliques)
+ - "Perfil guardado" em cada painel: SGBD, servidor, banco, utilizador e senha.
+ - Aba 3: "Guardar perfil…" grava origem, destino, tabelas, opções e as colunas a
+   preencher no destino (ex.: {"CLIENTE": {"EMPRESA_ID": "1"}}).
+ - Aba 5: guarda o banco, as tabelas a limpar, os filtros "manter" e o caminho da cópia.
+ - Tudo fica em ~/.dbmover/perfis.json (Windows: C:\Users\<nome>\.dbmover\perfis.json).
+   Linha de comandos: --list-profiles, --profile NOME, --clean-profile NOME.
+Dicas para bases antigas (Firebird)
+ - Base 2.5 aberta num motor 3 dá erro -820: o programa oferece a conversão automática
+   (backup com gbak 2.5 incluído + restauro com gbak 3.0 incluído). Também na linha de
+   comandos: dbmover --converter ORIGEM.FDB --saida NOVA_FB3.FDB --guardar-backup
+ - Marque "desativar triggers durante a cópia" se houver triggers de validação.
+ - Se os nomes de colunas mudaram, use "Regras de prefixo" (ex.: PRD_=PRO_).
+ - Transfira também as tabelas de apoio (GRUPO, SITRIBUTARIA, ...) para não haver órfãos.
+ - O destino deve ser uma base vazia com as tabelas (ex.: DBCIECF.FDB); o programa só
+   copia dados, nunca recria a estrutura no destino.
+Documentação completa: README.md   ·   Testes realizados: VALIDACAO.md

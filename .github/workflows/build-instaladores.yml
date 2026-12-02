@@ -1,0 +1,219 @@
+name: Instaladores
+
+# Compila o DBMover para Windows, Linux e macOS e publica instaladores prontos.
+# - Botão "Run workflow" (Actions → Instaladores → Run workflow): gera os artefactos
+#   descarregáveis no fim da execução.
+# - Push de uma tag "v1.2.0": gera os mesmos ficheiros e cria uma Release com eles.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.ler.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ler a versão de dbmover/__init__.py
+        id: ler
+        shell: bash
+        run: |
+          V=$(grep -oP '(?<=__version__ = ")[^"]+' dbmover/__init__.py)
+          echo "versao=$V" >> "$GITHUB_OUTPUT"
+          echo "Versão: $V"
+
+  windows:
+    needs: versao
+    runs-on: windows-latest
+    env:
+      VER: ${{ needs.versao.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller fdb psycopg2-binary pymysql pyodbc tkinterdnd2
+      - name: Compilar (PyInstaller)
+        run: pyinstaller --noconfirm --clean build/dbmover.spec
+      - name: Cliente Firebird incluído (fbclient, gbak, gfix, gstat)
+        shell: pwsh
+        run: |
+          $u = "https://github.com/FirebirdSQL/firebird/releases/download/v3.0.11/Firebird-3.0.11.33703-0_x64.zip"
+          Invoke-WebRequest -Uri $u -OutFile fb.zip
+          Expand-Archive fb.zip -DestinationPath fb
+          New-Item -ItemType Directory dist\DBMover\fbclient\plugins | Out-Null
+          New-Item -ItemType Directory dist\DBMover\fbclient\intl | Out-Null
+          Copy-Item fb\fbclient.dll, fb\firebird.msg, fb\gbak.exe, fb\gfix.exe, fb\gstat.exe, fb\isql.exe dist\DBMover\fbclient
+          Copy-Item fb\plugins\*.dll dist\DBMover\fbclient\plugins
+          Copy-Item fb\intl\fbintl.dll dist\DBMover\fbclient\intl
+          Copy-Item fb\intl\fbintl.conf dist\DBMover\fbclient\intl
+          Copy-Item fb\icu*.dll dist\DBMover\fbclient
+          if (Test-Path fb\icudt52l.dat) { Copy-Item fb\icudt52l.dat dist\DBMover\fbclient }
+          foreach ($d in "msvcp100.dll","msvcr100.dll","msvcp140.dll","vcruntime140.dll") {
+            if (Test-Path "fb\$d") { Copy-Item "fb\$d" dist\DBMover\fbclient }
+          }
+      - name: Motor Firebird 2.5 incluído (converte bases antigas)
+        shell: pwsh
+        run: |
+          $base = "https://github.com/FirebirdSQL/firebird/releases/download/R2_5_9"
+          Invoke-WebRequest -Uri "$base/Firebird-2.5.9.27139-0_x64.zip" -OutFile fb25.zip
+          Invoke-WebRequest -Uri "$base/Firebird-2.5.9.27139-0_x64_embed.zip" -OutFile fb25e.zip
+          Expand-Archive fb25.zip -DestinationPath fb25
+          Expand-Archive fb25e.zip -DestinationPath fb25e
+          New-Item -ItemType Directory dist\DBMover\fb25\intl | Out-Null
+          Copy-Item fb25\bin\gbak.exe, fb25\bin\ib_util.dll, fb25\bin\icu*.dll, fb25\bin\msvc*.dll dist\DBMover\fb25
+          Copy-Item fb25e\fbembed.dll dist\DBMover\fb25\fbclient.dll
+          Copy-Item fb25e\firebird.msg dist\DBMover\fb25
+          Copy-Item fb25e\intl\fbintl.dll, fb25e\intl\fbintl.conf dist\DBMover\fb25\intl
+      - name: Pacote portátil (ZIP, sem instalação)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pacote\DBMover | Out-Null
+          Copy-Item dist\DBMover\* pacote\DBMover -Recurse
+          Copy-Item dist\DBMover-CLI pacote\DBMover-CLI -Recurse
+          Copy-Item README.md, VALIDACAO.md, LEIA-ME_RAPIDO.txt pacote
+          New-Item -ItemType Directory pacote\scripts | Out-Null
+          Copy-Item scripts\*.bat, scripts\*.ico pacote\scripts
+          New-Item -ItemType Directory pacote\build | Out-Null
+          Copy-Item build\dbmover.spec pacote\build
+          Compress-Archive -Path pacote\* -DestinationPath "DBMover_${env:VER}_portatil_windows.zip"
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=$env:VER" scripts\DBMover.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou ($LASTEXITCODE)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DBMover-windows
+          path: |
+            DBMover_*_portatil_windows.zip
+            dist_instalador/DBMover_Setup_*.exe
+          if-no-files-found: error
+
+  windows-offline:
+    # Instalador autónomo (Python + Tkinter + drivers + cliente Firebird),
+    # compilado com NSIS no Ubuntu — não precisa de Windows nem de internet
+    # no computador de destino.
+    needs: versao
+    runs-on: ubuntu-latest
+    env:
+      VER: ${{ needs.versao.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Ferramentas (NSIS, unzip, 7z)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nsis unzip p7zip-full
+      - name: Construir instalador offline
+        run: bash scripts/criar_instalador_offline.sh "$VER"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DBMover-windows-offline
+          path: dist_instalador/DBMover_Setup_*_offline.exe
+          if-no-files-found: error
+
+  linux:
+    needs: versao
+    runs-on: ubuntu-latest
+    env:
+      VER: ${{ needs.versao.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bibliotecas do sistema (Tkinter)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-tk xvfb
+      - name: Dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller fdb psycopg2-binary pymysql pyodbc tkinterdnd2
+      - name: Compilar (PyInstaller)
+        run: pyinstaller --noconfirm --clean build/dbmover.spec
+      - name: Teste rápido da janela (Xvfb)
+        run: |
+          xvfb-run -a -s "-screen 0 1400x900x24" timeout 8 dist/DBMover/DBMover || \
+            test $? -eq 124   # 124 = continuava aberta depois de 8 s (bom sinal)
+      - name: Pacote (tar.gz)
+        run: |
+          mkdir -p pacote/DBMover
+          cp -a dist/DBMover/. pacote/DBMover/
+          cp -a dist/DBMover-CLI pacote/DBMover-CLI
+          cp README.md VALIDACAO.md LEIA-ME_RAPIDO.txt pacote/
+          cp -a scripts pacote/scripts
+          mkdir -p pacote/build && cp build/dbmover.spec pacote/build/
+          tar -C pacote -czf "DBMover_${VER}_linux_x86_64.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DBMover-linux
+          path: DBMover_*_linux_x86_64.tar.gz
+          if-no-files-found: error
+
+  macos:
+    needs: versao
+    runs-on: macos-latest
+    env:
+      VER: ${{ needs.versao.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller fdb psycopg2-binary pymysql pyodbc tkinterdnd2
+      - name: Compilar (PyInstaller)
+        run: pyinstaller --noconfirm --clean build/dbmover.spec
+      - name: Pacote (zip)
+        run: |
+          mkdir -p pacote/DBMover
+          cp -a dist/DBMover/. pacote/DBMover/
+          cp -a dist/DBMover-CLI pacote/DBMover-CLI
+          cp README.md VALIDACAO.md LEIA-ME_RAPIDO.txt pacote/
+          cp -a scripts pacote/scripts
+          mkdir -p pacote/build && cp build/dbmover.spec pacote/build/
+          cd pacote && zip -qry "../DBMover_${VER}_macos.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DBMover-macos
+          path: DBMover_*_macos.zip
+          if-no-files-found: error
+
+  release:
+    needs: [versao, windows, windows-offline, linux, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefactos
+      - name: Listar ficheiros
+        run: find artefactos -type f | sort
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: DBMover ${{ needs.versao.outputs.versao }}
+          generate_release_notes: true
+          files: |
+            artefactos/**/DBMover_*.zip
+            artefactos/**/DBMover_*.tar.gz
+            artefactos/**/DBMover_Setup_*.exe

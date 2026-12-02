@@ -1,0 +1,7 @@
+# Núcleo (Firebird + SQLite funcionam só com isto)
+fdb>=2.0.2            # Firebird
+# Drivers opcionais — instale o que precisar:
+psycopg2-binary       # PostgreSQL
+pymysql               # MySQL / MariaDB
+pyodbc                # SQL Server / ODBC genérico
+tkinterdnd2>=0.3        # arrastar o ficheiro da base para a janela
